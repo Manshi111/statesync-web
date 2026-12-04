@@ -1,30 +1,26 @@
 import Dexie, { Table } from 'dexie';
-import { SyncEnvelope, StateSnapshot } from '@/types/statesync';
-import { Operation } from 'fast-json-patch';
+import { SyncEnvelope, StateSnapshot } from '../types/statesync';
 
-export interface OutboxMutation {
-  id?: number;
-  sessionId: string;
-  baseVersion: number;
-  targetVersion: number;
-  patch: Operation[];
-  fullState: SyncEnvelope;
-  timestamp: number;
+export interface OutboxItem {
+  id: string;
+  envelope: SyncEnvelope;
+  queuedAt: number;
+  retryCount: number;
 }
 
-class StateSyncDatabase extends Dexie {
+export class StateSyncDB extends Dexie {
   envelopes!: Table<SyncEnvelope, string>;
-  snapshots!: Table<StateSnapshot, number>;
-  outbox!: Table<OutboxMutation, number>;
+  snapshots!: Table<StateSnapshot, string>;
+  outbox!: Table<OutboxItem, string>;
 
   constructor() {
-    super('StateSyncWebDB');
+    super('StateSyncAutonomousDB');
     this.version(1).stores({
-      envelopes: 'sessionId, version, updatedAt, deviceId',
-      snapshots: '++id, sessionId, version, timestamp',
-      outbox: '++id, sessionId, timestamp',
+      envelopes: 'id, sessionId, deviceId, timestamp',
+      snapshots: 'sessionId, version, timestamp',
+      outbox: 'id, queuedAt',
     });
   }
 }
 
-export const localDB = new StateSyncDatabase();
+export const db = new StateSyncDB();

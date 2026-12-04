@@ -1,187 +1,251 @@
-"use client";
+// src/components/workspace/WorkflowWizard.tsx
+'use client';
 
-import React from "react";
-import { useStateSyncStore } from "@/store/useStateSyncStore";
-import { Layers, CheckCircle2, FileEdit, Clock, CheckSquare } from "lucide-react";
+import React, { useState, useEffect } from 'react';
+import { 
+  GitBranch, 
+  CheckCircle2, 
+  Circle, 
+  FileCode2, 
+  Sliders, 
+  Sparkles,
+  AlertCircle
+} from 'lucide-react';
+import { useStateSyncStore } from '../../store/useStateSyncStore';
+import { OperationalState } from '../../types/statesync';
+
+const STAGES = ['DRAFT', 'STAGING', 'VALIDATION', 'DEPLOYED', 'ROLLBACK'] as const;
+
+// Static Checklist - isme kabhi 'undefined' error nahi aa sakta
+const PREFLIGHT_CHECKLIST = [
+  { id: 'check-1', label: 'Verify database read-replicas sync status' },
+  { id: 'check-2', label: 'Execute pre-flight schema dry-run' },
+  { id: 'check-3', label: 'Confirm zero-downtime blue/green routing' },
+];
 
 export default function WorkflowWizard() {
-  const { opState, updateOperationalState } = useStateSyncStore();
-  const { workflow, unsavedWork, partialActions, permissions } = opState;
+  const { state, updateState } = useStateSyncStore();
+  const [mounted, setMounted] = useState(false);
 
-  const setWorkflowStep = (step: 1 | 2 | 3 | 4) => {
-    updateOperationalState((s) => {
-      s.workflow.currentStep = step;
-      return s;
-    }, `Moved Workflow to Stage ${step}`);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!mounted) {
+    return (
+      <div className="p-8 text-center text-gray-500 font-mono text-xs">
+        Loading Workflow Subsystem...
+      </div>
+    );
+  }
+
+  // Safe Fallbacks
+  const workflow = state?.workflow || {
+    stage: 'STAGING',
+    currentStepIndex: 1,
+    isComplete: false,
+    checklistProgress: {},
   };
 
-  const steps = [
-    { step: 1 as const, title: "Schema Draft", desc: "Design tables" },
-    { step: 2 as const, title: "Failover Config", desc: "APAC redundant routes" },
-    { step: 3 as const, title: "Load Benchmark", desc: "50,000 req/sec" },
-    { step: 4 as const, title: "Prod Signoff", desc: "Multi-sig approval" },
-  ];
+  const unsavedWork = state?.unsavedWork || {
+    formDrafts: { deploymentTitle: '', incidentNotes: '', sqlMigrationScript: '' },
+    canvasScratchpad: '',
+    dirtyFields: [],
+  };
+
+  const partialActions = state?.partialActions || {
+    migrationPercentage: 42,
+    uploadProgress: 0,
+    activeBatchJobId: 'BATCH_JOB_99182',
+  };
+
+  const handleStageChange = (stage: typeof STAGES[number]) => {
+    updateState((prev: OperationalState) => ({
+      ...prev,
+      workflow: {
+        ...prev.workflow,
+        stage,
+      },
+    }));
+  };
+
+  const handleChecklistToggle = (itemId: string) => {
+    updateState((prev: OperationalState) => {
+      const currentChecks = prev.workflow?.checklistProgress || {};
+      return {
+        ...prev,
+        workflow: {
+          ...prev.workflow,
+          checklistProgress: {
+            ...currentChecks,
+            [itemId]: !currentChecks[itemId],
+          },
+        },
+      };
+    });
+  };
+
+  const handleDraftChange = (field: 'deploymentTitle' | 'incidentNotes' | 'sqlMigrationScript', value: string) => {
+    updateState((prev: OperationalState) => ({
+      ...prev,
+      unsavedWork: {
+        ...prev.unsavedWork,
+        formDrafts: {
+          ...prev.unsavedWork?.formDrafts,
+          [field]: value,
+        },
+      },
+    }));
+  };
+
+  const handleMigrationSlider = (val: number) => {
+    updateState((prev: OperationalState) => ({
+      ...prev,
+      partialActions: {
+        ...prev.partialActions,
+        migrationPercentage: val,
+      },
+    }));
+  };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-6 shadow-xl">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Layers className="w-4 h-4 text-indigo-400" />
-            Multi-Stage Operational Workflow
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Stage location, form inputs and in-flight actions survive browser crashes &amp; device swaps.
-          </p>
+    <div className="space-y-6">
+      {/* 1. Sequential Workflow Stages */}
+      <div className="bg-[#0b101b] border border-gray-800 rounded-xl p-6 space-y-4">
+        <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+          <div className="flex items-center gap-2">
+            <GitBranch className="w-5 h-5 text-cyan-400" />
+            <h2 className="text-sm font-semibold text-white tracking-wide">
+              Sequential Rollout Lifecycle
+            </h2>
+          </div>
+          <span className="text-[10px] font-mono bg-cyan-950/60 text-cyan-300 border border-cyan-800/50 px-2 py-0.5 rounded">
+            Active Stage: {workflow.stage}
+          </span>
         </div>
-        <span className="text-xs bg-indigo-500/20 text-indigo-300 font-mono px-3 py-1 rounded-full border border-indigo-500/30">
-          Stage {workflow.currentStep} of 4
-        </span>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {STAGES.map((stg) => {
+            const isCurrent = workflow.stage === stg;
+            return (
+              <button
+                key={stg}
+                type="button"
+                onClick={() => handleStageChange(stg)}
+                className={`p-3 rounded-lg border text-left transition-all ${
+                  isCurrent
+                    ? 'bg-cyan-950/40 border-cyan-500/60 text-cyan-200 shadow-lg shadow-cyan-950/50'
+                    : 'bg-[#070b14] border-gray-800 hover:border-gray-700 text-gray-400'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-mono font-bold">
+                  {isCurrent ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400" />
+                  ) : (
+                    <Circle className="w-3.5 h-3.5 text-gray-600" />
+                  )}
+                  {stg}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* 4-Step Interactive Pipeline */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        {steps.map((s) => {
-          const isCurrent = workflow.currentStep === s.step;
-          const isPast = workflow.currentStep > s.step;
-          return (
-            <button
-              key={s.step}
-              onClick={() => setWorkflowStep(s.step)}
-              className={`p-3 rounded-xl border text-left transition-all ${
-                isCurrent
-                  ? "bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                  : isPast
-                  ? "bg-slate-950/80 border-emerald-500/40 text-emerald-300"
-                  : "bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700"
-              }`}
-            >
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-mono">Stage 0{s.step}</span>
-                {isPast && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-              </div>
-              <p className="text-xs font-semibold truncate">{s.title}</p>
-              <p className="text-[10px] text-slate-500 truncate mt-0.5">{s.desc}</p>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Unsaved Work (Live Drafts Synced on Every Keystroke) */}
-      <div className="space-y-4 pt-3 border-t border-slate-800">
-        <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1 flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <FileEdit className="w-3.5 h-3.5 text-indigo-400" />
-              Dashboard Title (Unsaved Live Draft):
-            </span>
-            <span className="text-[10px] font-mono text-slate-500">
-              Synced on keystroke
-            </span>
+      {/* 2. Unsaved Work Drafts & SQL Editor */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-[#0b101b] border border-gray-800 rounded-xl p-5 space-y-3">
+          <label className="text-xs font-mono uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+            Deployment Title Draft
           </label>
           <input
             type="text"
-            value={unsavedWork.dashboardTitle}
-            onChange={(e) =>
-              updateOperationalState((s) => {
-                s.unsavedWork.dashboardTitle = e.target.value;
-                s.unsavedWork.lastTypedAt = Date.now();
-                return s;
-              }, "Edited Dashboard Title")
-            }
-            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:border-indigo-500 outline-none"
+            value={unsavedWork.formDrafts?.deploymentTitle || ''}
+            onChange={(e) => handleDraftChange('deploymentTitle', e.target.value)}
+            className="w-full bg-[#070b14] border border-gray-800 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+          />
+
+          <label className="text-xs font-mono uppercase tracking-wider text-gray-400 flex items-center gap-1.5 pt-2">
+            <AlertCircle className="w-3.5 h-3.5 text-amber-400" />
+            Live Incident Notes
+          </label>
+          <textarea
+            rows={4}
+            value={unsavedWork.formDrafts?.incidentNotes || ''}
+            onChange={(e) => handleDraftChange('incidentNotes', e.target.value)}
+            placeholder="Draft notes here... synced across devices instantly"
+            className="w-full bg-[#070b14] border border-gray-800 rounded-lg p-3 text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
           />
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Incident Response Notes (Unsaved Draft):
-            </label>
-            <textarea
-              rows={3}
-              value={unsavedWork.descriptionDraft}
-              onChange={(e) =>
-                updateOperationalState((s) => {
-                  s.unsavedWork.descriptionDraft = e.target.value;
-                  return s;
-                }, "Typed Incident Notes")
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:border-indigo-500 outline-none"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1 flex justify-between">
-              <span>Failover SQL Migration:</span>
-              {!permissions.canEditSchema && (
-                <span className="text-rose-400 font-mono text-[10px]">🔒 Locked</span>
-              )}
-            </label>
-            <textarea
-              rows={3}
-              disabled={!permissions.canEditSchema}
-              value={unsavedWork.sqlQueryDraft}
-              onChange={(e) =>
-                updateOperationalState((s) => {
-                  s.unsavedWork.sqlQueryDraft = e.target.value;
-                  return s;
-                }, "Modified SQL Query")
-              }
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs font-mono text-emerald-300 disabled:opacity-40 outline-none"
-            />
-          </div>
+        <div className="bg-[#0b101b] border border-gray-800 rounded-xl p-5 space-y-3">
+          <label className="text-xs font-mono uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+            <FileCode2 className="w-3.5 h-3.5 text-indigo-400" />
+            Unsaved SQL Migration Buffer
+          </label>
+          <textarea
+            rows={8}
+            value={unsavedWork.formDrafts?.sqlMigrationScript || ''}
+            onChange={(e) => handleDraftChange('sqlMigrationScript', e.target.value)}
+            placeholder="ALTER TABLE..."
+            className="w-full bg-black/60 border border-gray-800 rounded-lg p-3 text-xs font-mono text-emerald-400 focus:outline-none focus:border-indigo-500 leading-relaxed"
+          />
         </div>
       </div>
 
-      {/* Partially Completed Actions (Progress & Checklist) */}
-      <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-4">
-        <div>
-          <div className="flex justify-between text-xs mb-1.5">
-            <span className="text-slate-300 font-medium flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
-              Batch Migration Pipeline (Partially Completed Action):
-            </span>
-            <span className="text-amber-400 font-bold font-mono">
-              {partialActions.batchMigrationProgress}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={partialActions.batchMigrationProgress}
-            onChange={(e) =>
-              updateOperationalState((s) => {
-                s.partialActions.batchMigrationProgress = Number(e.target.value);
-                return s;
-              }, `Migration at ${e.target.value}%`)
-            }
-            className="w-full accent-indigo-500 cursor-pointer"
-          />
+      {/* 3. Partial Actions (Migration Slider & Deployment Checklist) */}
+      <div className="bg-[#0b101b] border border-gray-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between border-b border-gray-800 pb-3">
+          <span className="text-xs font-mono uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+            <Sliders className="w-3.5 h-3.5 text-cyan-400" />
+            Partial Action: Node Data Migration
+          </span>
+          <span className="text-xs font-mono font-bold text-cyan-300">
+            {partialActions.migrationPercentage}% Completed
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {partialActions.deploymentChecklist.map((item, idx) => (
-            <label
-              key={item.id}
-              className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer bg-slate-900 p-2.5 rounded-lg border border-slate-800 hover:border-slate-700 transition"
-            >
-              <input
-                type="checkbox"
-                checked={item.completed}
-                onChange={(e) =>
-                  updateOperationalState((s) => {
-                    s.partialActions.deploymentChecklist[idx].completed = e.target.checked;
-                    return s;
-                  }, `Toggled Checklist: ${item.label}`)
-                }
-                className="accent-emerald-500 h-4 w-4"
-              />
-              <span className={item.completed ? "line-through text-slate-500" : ""}>
-                {item.label}
-              </span>
-            </label>
-          ))}
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={partialActions.migrationPercentage || 0}
+          onChange={(e) => handleMigrationSlider(Number(e.target.value))}
+          className="w-full accent-cyan-500 cursor-pointer"
+        />
+
+        {/* Pre-flight Gate Checks */}
+        <div className="pt-2 space-y-2">
+          <span className="text-xs font-mono uppercase tracking-wider text-gray-400">
+            Pre-flight Gate Checks
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {PREFLIGHT_CHECKLIST.map((item) => {
+              const isChecked = !!workflow.checklistProgress?.[item.id];
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => handleChecklistToggle(item.id)}
+                  className={`p-3 rounded-lg border cursor-pointer transition-all ${
+                    isChecked
+                      ? 'bg-emerald-950/20 border-emerald-500/40 text-emerald-300'
+                      : 'bg-[#070b14] border-gray-800 text-gray-400 hover:border-gray-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-xs font-medium">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      readOnly
+                      className="accent-emerald-500 rounded"
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

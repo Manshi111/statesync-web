@@ -1,87 +1,109 @@
+// src/types/statesync.ts
 import { Operation } from 'fast-json-patch';
 
-export type UserRole = 'admin' | 'editor' | 'viewer';
-
-export interface WidgetItem {
-  id: string;
-  title: string;
-  type: 'chart' | 'metric' | 'log' | 'table';
-  x: number;
-  y: number;
-  configDraft: string;
+export interface NavigationState {
+  activeRoute: string;
+  activeTab: 'canvas' | 'workflow' | 'calc' | 'rbac';
+  breadcrumbs: string[];
 }
 
-export interface PartialChecklistItem {
-  id: string;
-  label: string;
-  completed: boolean;
+export interface UIPositionState {
+  scrollX: number;
+  scrollY: number;
+  viewportZoom: number;
+  activeModalId: string | null;
 }
 
+export interface SelectedComponentsState {
+  widgetIds: string[];
+  focusedElementId: string | null;
+}
+
+export interface WorkflowState {
+  stage: 'DRAFT' | 'STAGING' | 'VALIDATION' | 'DEPLOYED' | 'ROLLBACK';
+  currentStepIndex: number;
+  isComplete: boolean;
+  checklistProgress: Record<string, boolean>;
+}
+
+export interface UnsavedWorkState {
+  formDrafts: {
+    deploymentTitle: string;
+    incidentNotes: string;
+    sqlMigrationScript: string;
+  };
+  canvasScratchpad: string;
+  dirtyFields: string[];
+}
+
+export interface TempCalculationsState {
+  baselineRevenue: number;
+  projectedGrowthPct: number;
+  serverCostDeduction: number;
+  calculatedNetROI: number;
+}
+
+export interface PermissionsState {
+  role: 'ADMIN' | 'EDITOR' | 'VIEWER';
+  scope: string[];
+  isLocked: boolean;
+}
+
+export interface PartialActionsState {
+  migrationPercentage: number;
+  uploadProgress: number;
+  activeBatchJobId: string | null;
+}
+
+// Full 8 Operational States
 export interface OperationalState {
-  navigation: {
-    activeTab: 'canvas' | 'workflow' | 'analytics' | 'permissions';
-    openModal: 'none' | 'handoff' | 'conflict' | 'settings';
-    sidebarCollapsed: boolean;
-  };
-  uiPosition: {
-    scrollX: number;
-    scrollY: number;
-    canvasZoom: number;
-    focusedInputId: string | null;
-  };
-  selectedComponents: {
-    activeWidgetId: string | null;
-    multiSelectedIds: string[];
-    widgets: WidgetItem[];
-  };
-  workflow: {
-    currentStep: 1 | 2 | 3 | 4;
-    workflowName: string;
-    status: 'idle' | 'in_progress' | 'blocked' | 'ready_to_deploy';
-  };
-  unsavedWork: {
-    dashboardTitle: string;
-    descriptionDraft: string;
-    sqlQueryDraft: string;
-    alertThresholdInput: string;
-    lastTypedAt: number;
-  };
-  tempCalculations: {
-    baseRevenue: number;
-    projectedGrowthPct: number;
-    serverCostDeduction: number;
-    customFormulaNote: string;
-    calculatedNetROI: number;
-  };
-  permissions: {
-    currentRole: UserRole;
-    canDeploy: boolean;
-    canEditSchema: boolean;
-    elevatedSessionExpiry: number | null;
-  };
-  partialActions: {
-    deploymentChecklist: PartialChecklistItem[];
-    batchMigrationProgress: number;
-    isBatchPaused: boolean;
-  };
+  navigation: NavigationState;
+  uiPosition: UIPositionState;
+  selectedComponents: SelectedComponentsState;
+  workflow: WorkflowState;
+  unsavedWork: UnsavedWorkState;
+  tempCalculations: TempCalculationsState;
+  permissions: PermissionsState;
+  partialActions: PartialActionsState;
 }
 
+// Alias taaki koi bhi component fail na ho
+export type StateSyncCoreState = OperationalState;
+
+// Sync Envelope for RFC 6902 Deltas
 export interface SyncEnvelope {
+  id: string;
   sessionId: string;
-  version: number;
-  updatedAt: number;
+  deviceId: string;
+  baseVersion: number;
+  targetVersion: number;
+  deltas: Operation[];
+  timestamp: number;
+  author: string;
+}
+
+// Peer Presence for Day 4 Multi-Device
+export interface DevicePeer {
   deviceId: string;
   deviceName: string;
-  state: OperationalState;
-  lastPatch?: Operation[];
+  deviceType: 'desktop' | 'mobile' | 'tablet';
+  browser: string;
+  os: string;
+  lastHeartbeat: number;
+  isCurrentDevice: boolean;
+}
+
+export interface PeerPresenceMessage {
+  type: 'PRESENCE_HEARTBEAT' | 'REQUEST_SYNC' | 'SESSION_TAKEOVER';
+  peer: DevicePeer;
+  sessionId: string;
+  version: number;
 }
 
 export interface StateSnapshot {
-  id?: number;
   sessionId: string;
   version: number;
-  timestamp: number;
-  deviceName: string;
-  summary: string;
   state: OperationalState;
+  timestamp: number;
+  lastAuthorDeviceId: string;
 }

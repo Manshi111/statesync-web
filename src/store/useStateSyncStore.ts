@@ -1,535 +1,409 @@
-// src/store/useStateSyncStore.ts
 import { create } from 'zustand';
-import { compare, Operation } from 'fast-json-patch';
-import {
-  OperationalState,
-  SyncEnvelope,
-  StateSnapshot,
-  UserRole,
-} from '@/types/statesync';
-import { localDB } from '@/lib/db';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import { RealtimeChannel } from '@supabase/supabase-js';
+import { db } from '../lib/db';
+import { supabase } from '../lib/supabase';
+import { OperationalState, SyncEnvelope, DevicePeer, PeerPresenceMessage } from '../types/statesync';
+import { applyPatch, compare, Operation } from 'fast-json-patch';
+import { getDeviceInfo } from '../lib/device';
 
-const INITIAL_OPERATIONAL_STATE: OperationalState = {
+const initialOperationalState: OperationalState = {
   navigation: {
+    activeRoute: '/workspace/infrastructure',
     activeTab: 'canvas',
-    openModal: 'none',
-    sidebarCollapsed: false,
+    breadcrumbs: ['Dashboard', 'Telemetry Infrastructure', 'Nodes Canvas'],
   },
   uiPosition: {
     scrollX: 0,
     scrollY: 0,
-    canvasZoom: 100,
-    focusedInputId: null,
+    viewportZoom: 100,
+    activeModalId: null,
   },
   selectedComponents: {
-    activeWidgetId: 'w-1',
-    multiSelectedIds: ['w-1'],
-    widgets: [
-      { id: 'w-1', title: 'Real-Time Payment Velocity', type: 'chart', x: 1, y: 1, configDraft: 'SELECT * FROM txns WHERE status = "pending"' },
-      { id: 'w-2', title: 'Failed Gateway Nodes', type: 'metric', x: 2, y: 1, configDraft: 'threshold > 450ms' },
-      { id: 'w-3', title: 'Live Webhook Audit Stream', type: 'log', x: 1, y: 2, configDraft: 'tail -f /var/log/webhooks' },
-    ],
+    widgetIds: ['w-1'],
+    focusedElementId: 'canvas-root',
   },
   workflow: {
-    currentStep: 2,
-    workflowName: 'Production FinTech Dashboard Rollout',
-    status: 'in_progress',
+    stage: 'STAGING',
+    currentStepIndex: 1,
+    isComplete: false,
+    checklistProgress: { 'check-1': true, 'check-2': false, 'check-3': false },
   },
   unsavedWork: {
-    dashboardTitle: 'Q4 Global Payment Operations',
-    descriptionDraft: 'Investigating latency spikes in APAC region...',
-    sqlQueryDraft: 'SELECT region, COUNT(*) FROM failed_txns GROUP BY region;',
-    alertThresholdInput: '250',
-    lastTypedAt: Date.now(),
+    formDrafts: {
+      deploymentTitle: 'Cluster Zero Handoff Deployment',
+      incidentNotes: 'Evaluating auto-resume memory allocation under latency test.',
+      sqlMigrationScript: 'ALTER TABLE users ADD COLUMN resume_token VARCHAR(255);',
+    },
+    canvasScratchpad: 'Verify node replicas across eu-central-1.',
+    dirtyFields: ['deploymentTitle', 'incidentNotes', 'sqlMigrationScript'],
   },
   tempCalculations: {
-    baseRevenue: 125000,
-    projectedGrowthPct: 18.5,
-    serverCostDeduction: 14200,
-    customFormulaNote: '(Base * 1.185) - ServerCost',
-    calculatedNetROI: 133925,
+    baselineRevenue: 150000,
+    projectedGrowthPct: 18,
+    serverCostDeduction: 12500,
+    calculatedNetROI: 164500,
   },
   permissions: {
-    currentRole: 'admin',
-    canDeploy: true,
-    canEditSchema: true,
-    elevatedSessionExpiry: null,
+    role: 'ADMIN',
+    scope: ['read:all', 'write:migrations', 'deploy:production'],
+    isLocked: false,
   },
   partialActions: {
-    deploymentChecklist: [
-      { id: 'c-1', label: 'Validate Schema Migrations', completed: true },
-      { id: 'c-2', label: 'Configure Failover Webhook', completed: true },
-      { id: 'c-3', label: 'Run Load Test Benchmark', completed: false },
-      { id: 'c-4', label: 'Sign Off Production Keys', completed: false },
-    ],
-    batchMigrationProgress: 65,
-    isBatchPaused: true,
+    migrationPercentage: 42,
+    uploadProgress: 0,
+    activeBatchJobId: 'BATCH_JOB_99182',
   },
 };
 
 interface StateSyncStore {
-  sessionId: string;
+  // States
+  state: OperationalState;
+  opState: OperationalState; // Compatibility for Day 3 components
   version: number;
+  sessionId: string;
   deviceId: string;
-  deviceName: string;
-  opState: OperationalState;
-
-  // Cloud & Network Status
+  deviceInfo: ReturnType<typeof getDeviceInfo>;
   isOnline: boolean;
-  simulatedOffline: boolean;
-  isCloudConnected: boolean;
-  syncStatus: 'synced' | 'syncing' | 'offline_queued' | 'conflict_detected';
-  pendingOutboxCount: number;
-  lastDiff: Operation[];
-  snapshots: StateSnapshot[];
-
-  // Recovery & Conflict States
-  showResumeBanner: boolean;
-  restoredFromDevice: string | null;
-  conflictEnvelope: SyncEnvelope | null;
+  syncStatus: 'synced' | 'syncing' | 'offline' | 'conflict';
+  hasResumeBanner: boolean;
+  activeConflict: {
+    localState: OperationalState;
+    remoteState: OperationalState;
+    serverState: OperationalState;
+  } | null;
+  connectedPeers: DevicePeer[];
 
   // Actions
-  initSession: (customSessionId?: string) => Promise<void>;
-  updateOperationalState: (
-    updater: (prev: OperationalState) => OperationalState,
-    actionSummary?: string
-  ) => Promise<void>;
-  setRole: (role: UserRole) => void;
-  toggleSimulatedOffline: () => Promise<void>;
+  initializeStore: (customSessionId?: string) => Promise<void>;
+  updateState: (updater: (prev: OperationalState) => OperationalState) => void;
+  updateOperationalState: (updater: (prev: OperationalState) => OperationalState) => void;
+  setRole: (role: 'ADMIN' | 'EDITOR' | 'VIEWER') => void;
+  syncWithRemoteEnvelope: (envelope: SyncEnvelope) => Promise<void>;
+  resolveConflictManually: (chosenState: OperationalState) => Promise<void>;
+  toggleNetworkSimulation: () => void;
   triggerSimulatedConflict: () => void;
-  resolveConflict: (strategy: 'keep_local' | 'accept_remote' | 'smart_merge') => Promise<void>;
-  restoreSnapshot: (snapshot: StateSnapshot) => Promise<void>;
   dismissResumeBanner: () => void;
+  broadcastHeartbeat: () => void;
 }
 
-// BroadcastChannel for instant same-browser Tab sync
-let broadcastChannel: BroadcastChannel | null = null;
-if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-  broadcastChannel = new BroadcastChannel('statesync_channel');
-}
-
-// Supabase Realtime WebSocket Channel
-let realtimeChannel: RealtimeChannel | null = null;
-
-function getDeviceInfo() {
-  if (typeof window === 'undefined') return { id: 'server', name: 'Server' };
-  let id = sessionStorage.getItem('statesync_device_id');
-  if (!id) {
-    id = 'dev-' + Math.random().toString(36).substring(2, 8);
-    sessionStorage.setItem('statesync_device_id', id);
-  }
-  const isMobile = /Mobi|Android|iPad|iPhone/i.test(navigator.userAgent);
-  const name = `${isMobile ? 'Mobile' : 'Workstation'} (${id.slice(-4).toUpperCase()})`;
-  return { id, name };
-}
+let syncBroadcastChannel: BroadcastChannel | null = null;
+let presenceBroadcastChannel: BroadcastChannel | null = null;
+let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 
 export const useStateSyncStore = create<StateSyncStore>((set, get) => ({
-  sessionId: 'SNH-DEMO-SESSION',
+  state: initialOperationalState,
+  opState: initialOperationalState,
   version: 1,
+  sessionId: 'session_demo_snh_2026',
   deviceId: 'init',
-  deviceName: 'Initializing...',
-  opState: INITIAL_OPERATIONAL_STATE,
-
-  isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
-  simulatedOffline: false,
-  isCloudConnected: false,
+  deviceInfo: {
+    deviceId: 'init',
+    deviceName: 'Detecting...',
+    deviceType: 'desktop',
+    browser: 'Chrome',
+    os: 'Unknown',
+  },
+  isOnline: true,
   syncStatus: 'synced',
-  pendingOutboxCount: 0,
-  lastDiff: [],
-  snapshots: [],
+  hasResumeBanner: false,
+  activeConflict: null,
+  connectedPeers: [],
 
-  showResumeBanner: false,
-  restoredFromDevice: null,
-  conflictEnvelope: null,
+  initializeStore: async (customSessionId?: string) => {
+    if (typeof window === 'undefined') return;
 
-  initSession: async (customSessionId) => {
-    const { id, name } = getDeviceInfo();
-    const targetSession = customSessionId || get().sessionId;
+    const deviceInfo = getDeviceInfo();
+    const resolvedSessionId = customSessionId || 'session_demo_snh_2026';
 
-    set({ deviceId: id, deviceName: name, sessionId: targetSession });
+    set({
+      deviceId: deviceInfo.deviceId,
+      deviceInfo,
+      sessionId: resolvedSessionId,
+    });
 
-    // 1. First Priority: Reconstruct state from local IndexedDB (Fast offline recovery)
-    const existing = await localDB.envelopes.get(targetSession);
-    const history = await localDB.snapshots
-      .where('sessionId')
-      .equals(targetSession)
-      .reverse()
-      .limit(15)
-      .toArray();
-    const outboxCount = await localDB.outbox.where('sessionId').equals(targetSession).count();
+    // 1. IndexedDB se restore karo
+    try {
+      const cachedSnapshot = await db.snapshots
+        .where('sessionId')
+        .equals(resolvedSessionId)
+        .last();
 
-    if (existing) {
-      set({
-        opState: existing.state,
-        version: existing.version,
-        lastDiff: existing.lastPatch || [],
-        snapshots: history,
-        pendingOutboxCount: outboxCount,
-        showResumeBanner: true,
-        restoredFromDevice: existing.deviceName,
-      });
-    }
-
-    // 2. Second Priority: If Cloud DB has a newer version (e.g. user returns after several days)
-    if (supabase && isSupabaseConfigured) {
-      try {
-        const { data: cloudData } = await supabase
-          .from('statesync_sessions')
-          .select('*')
-          .eq('session_id', targetSession)
-          .single();
-
-        if (cloudData && (!existing || cloudData.version > existing.version)) {
-          set({
-            opState: cloudData.state,
-            version: cloudData.version,
-            restoredFromDevice: `${cloudData.device_name} (Cloud)`,
-            showResumeBanner: true,
-          });
-          // Cache cloud state locally in IndexedDB
-          await localDB.envelopes.put({
-            sessionId: targetSession,
-            version: cloudData.version,
-            updatedAt: cloudData.updated_at,
-            deviceId: cloudData.device_id,
-            deviceName: cloudData.device_name,
-            state: cloudData.state,
-            lastPatch: cloudData.last_patch,
-          });
-        }
-      } catch (err) {
-        console.warn('Cloud sync fetch warning:', err);
-      }
-    }
-
-    // 3. Setup Hardware Network Listeners (Real online/offline detection)
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
-        set({ isOnline: true });
-        // Automatically flush offline outbox queue when internet returns
-        get().toggleSimulatedOffline(); // Flushes if previously offline
-      });
-
-      window.addEventListener('offline', () => {
-        set({ isOnline: false, syncStatus: 'offline_queued' });
-      });
-    }
-
-    // 4. Setup BroadcastChannel (Same-device tab sync)
-    if (broadcastChannel) {
-      broadcastChannel.onmessage = (event) => {
-        const incoming: SyncEnvelope = event.data;
-        const current = get();
-
-        if (incoming.sessionId !== current.sessionId || incoming.deviceId === current.deviceId) return;
-        if (current.simulatedOffline || !current.isOnline) return;
-
-        if (current.pendingOutboxCount > 0 && incoming.version >= current.version) {
-          set({ syncStatus: 'conflict_detected', conflictEnvelope: incoming });
-          return;
-        }
-
+      if (cachedSnapshot) {
         set({
-          opState: incoming.state,
-          version: incoming.version,
-          lastDiff: incoming.lastPatch || [],
-          restoredFromDevice: incoming.deviceName,
-          syncStatus: 'synced',
+          state: cachedSnapshot.state,
+          opState: cachedSnapshot.state,
+          version: cachedSnapshot.version,
+          hasResumeBanner: true,
+        });
+      }
+    } catch (err) {
+      console.error('IndexedDB load error:', err);
+    }
+
+    // 2. BroadcastChannel: Same-browser tabs sync
+    if (!syncBroadcastChannel) {
+      syncBroadcastChannel = new BroadcastChannel(`statesync_${resolvedSessionId}`);
+      syncBroadcastChannel.onmessage = async (event: MessageEvent<SyncEnvelope>) => {
+        const envelope = event.data;
+        if (envelope.deviceId === get().deviceId) return;
+        await get().syncWithRemoteEnvelope(envelope);
+      };
+    }
+
+    // 3. Presence BroadcastChannel: Cross-tab heartbeats
+    if (!presenceBroadcastChannel) {
+      presenceBroadcastChannel = new BroadcastChannel(`presence_${resolvedSessionId}`);
+      presenceBroadcastChannel.onmessage = (event: MessageEvent<PeerPresenceMessage>) => {
+        const { peer } = event.data;
+        if (!peer || peer.deviceId === get().deviceId) return;
+
+        set((storeState) => {
+          const peers = storeState.connectedPeers.filter((p) => p.deviceId !== peer.deviceId);
+          return {
+            connectedPeers: [
+              ...peers,
+              { ...peer, isCurrentDevice: false, lastHeartbeat: Date.now() },
+            ],
+          };
         });
       };
     }
 
-    // 5. Setup Supabase Realtime WebSockets (Cross-device cloud sync)
-    if (supabase && isSupabaseConfigured) {
-      if (realtimeChannel) realtimeChannel.unsubscribe();
-
-      realtimeChannel = supabase.channel(`statesync_${targetSession}`, {
+    // 4. Supabase Realtime: Mobile & cross-device WebSockets
+    if (!realtimeChannel) {
+      realtimeChannel = supabase.channel(`session_${resolvedSessionId}`, {
         config: { broadcast: { self: false } },
       });
 
       realtimeChannel
-        .on('broadcast', { event: 'state_update' }, (payload) => {
-          const incoming: SyncEnvelope = payload.payload;
-          const current = get();
+        .on('broadcast', { event: 'state_envelope' }, async ({ payload }) => {
+          const envelope = payload as SyncEnvelope;
+          if (envelope.deviceId === get().deviceId) return;
+          await get().syncWithRemoteEnvelope(envelope);
+        })
+        .on('broadcast', { event: 'presence_heartbeat' }, ({ payload }) => {
+          const msg = payload as PeerPresenceMessage;
+          if (!msg.peer || msg.peer.deviceId === get().deviceId) return;
 
-          if (incoming.sessionId !== current.sessionId || incoming.deviceId === current.deviceId) return;
-          if (current.simulatedOffline || !current.isOnline) return;
-
-          // Conflict detection across devices
-          if (current.pendingOutboxCount > 0 && incoming.version >= current.version) {
-            set({ syncStatus: 'conflict_detected', conflictEnvelope: incoming });
-            return;
-          }
-
-          // Smoothly reconstruct remote state from another device
-          set({
-            opState: incoming.state,
-            version: incoming.version,
-            lastDiff: incoming.lastPatch || [],
-            restoredFromDevice: incoming.deviceName,
-            syncStatus: 'synced',
+          set((storeState) => {
+            const peers = storeState.connectedPeers.filter((p) => p.deviceId !== msg.peer.deviceId);
+            return {
+              connectedPeers: [
+                ...peers,
+                { ...msg.peer, isCurrentDevice: false, lastHeartbeat: Date.now() },
+              ],
+            };
           });
         })
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            set({ isCloudConnected: true });
-          }
-        });
+        .subscribe();
+    }
+
+    // 5. Heartbeat loop (every 4s)
+    if (heartbeatInterval) clearInterval(heartbeatInterval);
+    get().broadcastHeartbeat();
+    heartbeatInterval = setInterval(() => {
+      get().broadcastHeartbeat();
+
+      const now = Date.now();
+      set((storeState) => ({
+        connectedPeers: storeState.connectedPeers.filter((p) => now - p.lastHeartbeat < 12000),
+      }));
+    }, 4000);
+  },
+
+  broadcastHeartbeat: () => {
+    const { deviceInfo, sessionId, version, isOnline } = get();
+    if (typeof window === 'undefined') return;
+
+    const currentPeer: DevicePeer = {
+      ...deviceInfo,
+      lastHeartbeat: Date.now(),
+      isCurrentDevice: true,
+    };
+
+    const presenceMsg: PeerPresenceMessage = {
+      type: 'PRESENCE_HEARTBEAT',
+      peer: currentPeer,
+      sessionId,
+      version,
+    };
+
+    if (presenceBroadcastChannel) {
+      presenceBroadcastChannel.postMessage(presenceMsg);
+    }
+
+    if (isOnline && realtimeChannel) {
+      realtimeChannel.send({
+        type: 'broadcast',
+        event: 'presence_heartbeat',
+        payload: presenceMsg,
+      });
     }
   },
 
-  updateOperationalState: async (updater, actionSummary = 'State Updated') => {
-    const current = get();
-    const previousState = structuredClone(current.opState);
-    const nextState = updater(structuredClone(current.opState));
+  updateState: (updater) => {
+    const currentState = get().state;
+    const nextState = updater(currentState);
+    const deltas: Operation[] = compare(currentState, nextState);
+    if (deltas.length === 0) return;
 
-    const patch = compare(previousState, nextState);
-    if (patch.length === 0) return;
-
-    const nextVersion = current.version + 1;
-    const isActuallyOffline = !current.isOnline || current.simulatedOffline;
-
+    const nextVersion = get().version + 1;
     const envelope: SyncEnvelope = {
-      sessionId: current.sessionId,
-      version: nextVersion,
-      updatedAt: Date.now(),
-      deviceId: current.deviceId,
-      deviceName: current.deviceName,
-      state: nextState,
-      lastPatch: patch,
-    };
-
-    // 1. Always save in IndexedDB immediately (Local-First: zero lag, crash protection)
-    await localDB.envelopes.put(envelope);
-
-    // 2. Record Time-Travel Snapshot
-    const snapshot: StateSnapshot = {
-      sessionId: current.sessionId,
-      version: nextVersion,
+      id: crypto.randomUUID(),
+      sessionId: get().sessionId,
+      deviceId: get().deviceId,
+      baseVersion: get().version,
+      targetVersion: nextVersion,
+      deltas,
       timestamp: Date.now(),
-      deviceName: current.deviceName,
-      summary: actionSummary,
-      state: nextState,
+      author: 'Primary Operator',
     };
-    await localDB.snapshots.add(snapshot);
-    const updatedSnapshots = await localDB.snapshots
-      .where('sessionId')
-      .equals(current.sessionId)
-      .reverse()
-      .limit(15)
-      .toArray();
 
-    // 3. If Offline: Add to Outbox Queue
-    if (isActuallyOffline) {
-      await localDB.outbox.add({
-        sessionId: current.sessionId,
-        baseVersion: current.version,
-        targetVersion: nextVersion,
-        patch,
-        fullState: envelope,
-        timestamp: Date.now(),
+    set({
+      state: nextState,
+      opState: nextState, // Synchronize opState for Day 3 components
+      version: nextVersion,
+      syncStatus: get().isOnline ? 'synced' : 'offline',
+    });
+
+    db.envelopes.add(envelope);
+    db.snapshots.put({
+      sessionId: get().sessionId,
+      version: nextVersion,
+      state: nextState,
+      timestamp: Date.now(),
+      lastAuthorDeviceId: get().deviceId,
+    });
+
+    if (syncBroadcastChannel) {
+      syncBroadcastChannel.postMessage(envelope);
+    }
+
+    if (get().isOnline) {
+      if (realtimeChannel) {
+        realtimeChannel.send({
+          type: 'broadcast',
+          event: 'state_envelope',
+          payload: envelope,
+        });
+      }
+    } else {
+      db.outbox.add({
+        id: envelope.id,
+        envelope,
+        queuedAt: Date.now(),
+        retryCount: 0,
       });
-      const count = await localDB.outbox.where('sessionId').equals(current.sessionId).count();
+    }
+  },
+
+  // Day 3 alias method:
+  updateOperationalState: (updater) => {
+    get().updateState(updater);
+  },
+
+  // Day 3 setRole method:
+  setRole: (role) => {
+    get().updateState((prev) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        role,
+      },
+    }));
+  },
+
+  syncWithRemoteEnvelope: async (envelope: SyncEnvelope) => {
+    const currentVersion = get().version;
+    const currentState = get().state;
+
+    if (envelope.baseVersion === currentVersion) {
+      const patched = applyPatch(
+        JSON.parse(JSON.stringify(currentState)),
+        envelope.deltas,
+        false,
+        false
+      ).newDocument;
 
       set({
-        opState: nextState,
-        version: nextVersion,
-        lastDiff: patch,
-        snapshots: updatedSnapshots,
-        syncStatus: 'offline_queued',
-        pendingOutboxCount: count,
+        state: patched,
+        opState: patched,
+        version: envelope.targetVersion,
+        syncStatus: 'synced',
+      });
+
+      await db.snapshots.put({
+        sessionId: get().sessionId,
+        version: envelope.targetVersion,
+        state: patched,
+        timestamp: Date.now(),
+        lastAuthorDeviceId: envelope.deviceId,
       });
       return;
     }
 
-    // 4. If Online: Broadcast locally and push to Cloud
-    set({
-      opState: nextState,
-      version: nextVersion,
-      lastDiff: patch,
-      snapshots: updatedSnapshots,
-      syncStatus: 'synced',
-    });
-
-    // Local Tab Broadcast
-    if (broadcastChannel) {
-      broadcastChannel.postMessage(envelope);
-    }
-
-    // Cloud WebSocket Broadcast (Laptop -> Tablet/Mobile in ~20ms)
-    if (realtimeChannel && current.isCloudConnected) {
-      realtimeChannel.send({
-        type: 'broadcast',
-        event: 'state_update',
-        payload: envelope,
-      });
-    }
-
-    // Asynchronously update permanent Supabase DB
-    if (supabase && isSupabaseConfigured) {
-      supabase
-        .from('statesync_sessions')
-        .upsert({
-          session_id: envelope.sessionId,
-          version: envelope.version,
-          device_id: envelope.deviceId,
-          device_name: envelope.deviceName,
-          state: envelope.state,
-          last_patch: envelope.lastPatch,
-          updated_at: envelope.updatedAt,
-        })
-        .then(() => {});
-    }
-  },
-
-  setRole: (role) => {
-    get().updateOperationalState((state) => {
-      state.permissions.currentRole = role;
-      state.permissions.canDeploy = role === 'admin';
-      state.permissions.canEditSchema = role === 'admin' || role === 'editor';
-      return state;
-    }, `Switched Role to ${role.toUpperCase()}`);
-  },
-
-  toggleSimulatedOffline: async () => {
-    const current = get();
-    const nextOffline = !current.simulatedOffline;
-
-    if (nextOffline) {
-      set({ simulatedOffline: true, syncStatus: 'offline_queued' });
-    } else {
-      // Transitioning Offline -> Online: FLUSH OUTBOX QUEUE!
-      const outboxItems = await localDB.outbox
-        .where('sessionId')
-        .equals(current.sessionId)
-        .toArray();
-
-      if (outboxItems.length > 0) {
-        const latestEnvelope = outboxItems[outboxItems.length - 1].fullState;
-
-        // Broadcast to tabs
-        if (broadcastChannel) {
-          broadcastChannel.postMessage(latestEnvelope);
-        }
-
-        // Broadcast to cloud
-        if (realtimeChannel && current.isCloudConnected) {
-          realtimeChannel.send({
-            type: 'broadcast',
-            event: 'state_update',
-            payload: latestEnvelope,
-          });
-        }
-
-        // Save latest state to DB
-        if (supabase && isSupabaseConfigured) {
-          await supabase.from('statesync_sessions').upsert({
-            session_id: latestEnvelope.sessionId,
-            version: latestEnvelope.version,
-            device_id: latestEnvelope.deviceId,
-            device_name: latestEnvelope.deviceName,
-            state: latestEnvelope.state,
-            last_patch: latestEnvelope.lastPatch,
-            updated_at: latestEnvelope.updatedAt,
-          });
-        }
-
-        await localDB.outbox.where('sessionId').equals(current.sessionId).delete();
-      }
+    if (envelope.baseVersion < currentVersion) {
+      const remoteState = applyPatch(
+        JSON.parse(JSON.stringify(currentState)),
+        envelope.deltas,
+        false,
+        false
+      ).newDocument;
 
       set({
-        simulatedOffline: false,
-        syncStatus: 'synced',
-        pendingOutboxCount: 0,
+        syncStatus: 'conflict',
+        activeConflict: {
+          localState: currentState,
+          remoteState: remoteState,
+          serverState: currentState,
+        },
       });
     }
+  },
+
+  resolveConflictManually: async (chosenState: OperationalState) => {
+    const nextVersion = get().version + 1;
+    set({
+      state: chosenState,
+      opState: chosenState,
+      version: nextVersion,
+      syncStatus: 'synced',
+      activeConflict: null,
+    });
+
+    await db.snapshots.put({
+      sessionId: get().sessionId,
+      version: nextVersion,
+      state: chosenState,
+      timestamp: Date.now(),
+      lastAuthorDeviceId: get().deviceId,
+    });
+  },
+
+  toggleNetworkSimulation: () => {
+    const newStatus = !get().isOnline;
+    set({
+      isOnline: newStatus,
+      syncStatus: newStatus ? 'synced' : 'offline',
+    });
   },
 
   triggerSimulatedConflict: () => {
-    const current = get();
-    const remoteState = structuredClone(current.opState);
-    remoteState.unsavedWork.dashboardTitle = 'Q4 APAC Emergency Failover [Edited on Tablet B]';
-    remoteState.unsavedWork.alertThresholdInput = '500';
-    remoteState.workflow.currentStep = 3;
-
-    const fakeRemoteEnvelope: SyncEnvelope = {
-      sessionId: current.sessionId,
-      version: current.version + 1,
-      updatedAt: Date.now(),
-      deviceId: 'dev-tablet-b',
-      deviceName: 'iPad Pro (TAB-B9)',
-      state: remoteState,
-    };
+    const fakeRemote: OperationalState = JSON.parse(JSON.stringify(get().state));
+    fakeRemote.workflow.stage = 'ROLLBACK';
+    fakeRemote.workflow.checklistProgress['check-3'] = true;
+    fakeRemote.unsavedWork.formDrafts.deploymentTitle =
+      'CONFLICT: Emergency Rollback Initiated by Remote Admin';
 
     set({
-      syncStatus: 'conflict_detected',
-      conflictEnvelope: fakeRemoteEnvelope,
+      syncStatus: 'conflict',
+      activeConflict: {
+        localState: get().state,
+        remoteState: fakeRemote,
+        serverState: get().state,
+      },
     });
   },
 
-  resolveConflict: async (strategy) => {
-    const current = get();
-    const remote = current.conflictEnvelope;
-    if (!remote) return;
-
-    let resolvedState = structuredClone(current.opState);
-
-    if (strategy === 'accept_remote') {
-      resolvedState = remote.state;
-    } else if (strategy === 'smart_merge') {
-      resolvedState = {
-        ...remote.state,
-        uiPosition: current.opState.uiPosition,
-        tempCalculations: current.opState.tempCalculations,
-        unsavedWork: {
-          ...current.opState.unsavedWork,
-          dashboardTitle: `${current.opState.unsavedWork.dashboardTitle} + [Merged Tablet B]`,
-          alertThresholdInput: remote.state.unsavedWork.alertThresholdInput,
-        },
-      };
-    }
-
-    const newVersion = Math.max(current.version, remote.version) + 1;
-    const envelope: SyncEnvelope = {
-      sessionId: current.sessionId,
-      version: newVersion,
-      updatedAt: Date.now(),
-      deviceId: current.deviceId,
-      deviceName: current.deviceName,
-      state: resolvedState,
-    };
-
-    await localDB.envelopes.put(envelope);
-    await localDB.outbox.where('sessionId').equals(current.sessionId).delete();
-
-    if (broadcastChannel) {
-      broadcastChannel.postMessage(envelope);
-    }
-    if (realtimeChannel && current.isCloudConnected) {
-      realtimeChannel.send({
-        type: 'broadcast',
-        event: 'state_update',
-        payload: envelope,
-      });
-    }
-
-    set({
-      opState: resolvedState,
-      version: newVersion,
-      conflictEnvelope: null,
-      syncStatus: 'synced',
-      pendingOutboxCount: 0,
-    });
-  },
-
-  restoreSnapshot: async (snapshot) => {
-    await get().updateOperationalState(
-      () => structuredClone(snapshot.state),
-      `Time-Travel Restored to v${snapshot.version}`
-    );
-  },
-
-  dismissResumeBanner: () => set({ showResumeBanner: false }),
+  dismissResumeBanner: () => set({ hasResumeBanner: false }),
 }));

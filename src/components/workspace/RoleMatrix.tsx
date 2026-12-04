@@ -1,89 +1,115 @@
-"use client";
-
-import React from "react";
-import { useStateSyncStore } from "@/store/useStateSyncStore";
-import { Shield, Lock, Unlock, Rocket } from "lucide-react";
+'use client';
+import React, { useState, useEffect } from 'react';
+import { ShieldCheck, ShieldAlert, Lock, Unlock, UserCheck } from 'lucide-react';
+import { useStateSyncStore } from '../../store/useStateSyncStore';
+import { OperationalState } from '../../types/statesync';
 
 export default function RoleMatrix() {
-  const { opState, setRole } = useStateSyncStore();
-  const { permissions } = opState;
+  const { state, updateState } = useStateSyncStore();
+  const { permissions } = state;
+  const [mounted, setMounted] = useState(false);
 
-  const roles = [
-    {
-      role: "admin" as const,
-      label: "Admin",
-      desc: "Full operational access. Can edit schema, trigger production rollout and override conflict merges.",
-    },
-    {
-      role: "editor" as const,
-      label: "Editor",
-      desc: "Can edit dashboard widgets, forms and scratchpads. Production deployment is strictly locked.",
-    },
-    {
-      role: "viewer" as const,
-      label: "Viewer",
-      desc: "Read-only telemetry access. All inputs and deployment controls are locked.",
-    },
-  ];
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const handleRoleChange = (newRole: 'ADMIN' | 'EDITOR' | 'VIEWER') => {
+    updateState((prev: OperationalState) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        role: newRole,
+      },
+    }));
+  };
+
+  const toggleLock = () => {
+    updateState((prev: OperationalState) => ({
+      ...prev,
+      permissions: {
+        ...prev.permissions,
+        isLocked: !prev.permissions.isLocked,
+      },
+    }));
+  };
+
+  if (!mounted) {
+    return (
+      <div className="p-8 text-center text-gray-500 font-mono text-xs">
+        Loading Role Matrix...
+      </div>
+    );
+  }
+
+  const roles: Array<'ADMIN' | 'EDITOR' | 'VIEWER'> = ['ADMIN', 'EDITOR', 'VIEWER'];
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5 shadow-xl">
-      <div>
-        <h2 className="text-sm font-bold text-white flex items-center gap-2">
-          <Shield className="w-4 h-4 text-indigo-400" />
-          Role-Based Operational Permissions (RBAC Matrix)
-        </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Permissions state enforces operational security barriers synchronized across terminals.
-        </p>
+    <div className="bg-[#0b101b] border border-gray-800 rounded-xl p-6 space-y-6">
+      <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="w-5 h-5 text-indigo-400" />
+          <h2 className="text-sm font-semibold text-white tracking-wide">
+            Role-Based Access Control (RBAC) Matrix
+          </h2>
+        </div>
+        <button
+          onClick={toggleLock}
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-mono border transition-colors ${
+            permissions.isLocked
+              ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+              : 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+          }`}
+        >
+          {permissions.isLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+          <span>{permissions.isLocked ? 'State Locked' : 'State Unlocked'}</span>
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        {roles.map((item) => {
-          const isCurrent = permissions.currentRole === item.role;
+      {/* Role Selector Tabs */}
+      <div className="grid grid-cols-3 gap-3">
+        {roles.map((r) => {
+          const isSelected = permissions.role === r;
           return (
             <button
-              key={item.role}
-              onClick={() => setRole(item.role)}
+              key={r}
+              disabled={permissions.isLocked}
+              onClick={() => handleRoleChange(r)}
               className={`p-4 rounded-xl border text-left transition-all ${
-                isCurrent
-                  ? "bg-indigo-950/70 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-1 ring-indigo-500/50"
-                  : "bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700"
-              }`}
+                isSelected
+                  ? 'bg-indigo-950/40 border-indigo-500/60 shadow-lg shadow-indigo-950/50'
+                  : 'bg-[#070b14] border-gray-800/80 hover:border-gray-700 opacity-60'
+              } ${permissions.isLocked ? 'cursor-not-allowed opacity-40' : ''}`}
             >
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider">{item.label}</span>
-                {isCurrent ? (
-                  <Unlock className="w-3.5 h-3.5 text-indigo-400" />
-                ) : (
-                  <Lock className="w-3.5 h-3.5 text-slate-600" />
-                )}
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono font-bold text-white tracking-wider">{r}</span>
+                {isSelected && <UserCheck className="w-4 h-4 text-indigo-400" />}
               </div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</p>
+              <p className="text-[11px] text-gray-400 mt-2">
+                {r === 'ADMIN' && 'Full authority: Write, Migrate, Deploy, Rollback.'}
+                {r === 'EDITOR' && 'Draft changes, edit forms, calculate ROI.'}
+                {r === 'VIEWER' && 'Read-only telemetry and live session monitoring.'}
+              </p>
             </button>
           );
         })}
       </div>
 
-      <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold text-slate-200">
-            Production Rollout Action Barrier:
-          </p>
-          <p className="text-[11px] text-slate-400 mt-0.5">
-            {permissions.canDeploy
-              ? "Authorized: Your current terminal role (Admin) permits live production deployment."
-              : "Access Denied: Current role cannot trigger deployment actions. Switch to Admin above to unlock."}
-          </p>
+      {/* Scope Telemetry */}
+      <div className="bg-[#070b14] border border-gray-800/80 rounded-xl p-4 space-y-2">
+        <span className="text-xs font-mono uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+          <ShieldAlert className="w-3.5 h-3.5 text-indigo-400" />
+          Active Granted Scopes
+        </span>
+        <div className="flex flex-wrap gap-2 pt-1">
+          {permissions.scope.map((s) => (
+            <span
+              key={s}
+              className="text-[11px] font-mono px-2.5 py-1 rounded-md bg-indigo-950/50 border border-indigo-800/40 text-indigo-300"
+            >
+              {s}
+            </span>
+          ))}
         </div>
-        <button
-          disabled={!permissions.canDeploy}
-          onClick={() => alert("🎉 Production Deployment Triggered with Reconstructed State!")}
-          className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-30 disabled:hover:bg-indigo-600 transition shadow-lg shadow-indigo-600/20 flex items-center gap-2"
-        >
-          <Rocket className="w-3.5 h-3.5" />
-          {permissions.canDeploy ? "Execute Rollout" : "🔒 Locked (Admin Only)"}
-        </button>
       </div>
     </div>
   );

@@ -1,397 +1,294 @@
-"use client";
+// src/app/page.tsx
+'use client';
 
-import React, { useEffect, useState } from "react";
-import { useStateSyncStore } from "@/store/useStateSyncStore";
-import DashboardCanvas from "@/components/workspace/DashboardCanvas";
-import WorkflowWizard from "@/components/workspace/WorkflowWizard";
-import CalcScratchpad from "@/components/workspace/CalcScratchpad";
-import RoleMatrix from "@/components/workspace/RoleMatrix";
-import {
-  Wifi,
-  WifiOff,
-  GitMerge,
-  History,
+import React, { useEffect, useState } from 'react';
+import { 
+  Wifi, 
+  WifiOff, 
+  RefreshCw, 
+  AlertTriangle, 
+  CheckCircle2, 
+  Laptop, 
+  Database, 
   Layers,
   Calculator,
-  Shield,
-  RefreshCw,
-  AlertTriangle,
-  Cloud,
-  LayoutGrid,
-  ZoomIn,
-  ZoomOut,
-  Activity,
-} from "lucide-react";
+  ShieldAlert,
+  GitBranch,
+  QrCode,
+  Smartphone
+} from 'lucide-react';
+import { useStateSyncStore } from '../store/useStateSyncStore';
+import DashboardCanvas from '../components/workspace/DashboardCanvas';
+import WorkflowWizard from '../components/workspace/WorkflowWizard';
+import CalcScratchpad from '../components/workspace/CalcScratchpad';
+import RoleMatrix from '../components/workspace/RoleMatrix';
+import DevicePairingModal from '../components/sync/DevicePairingModal';
 
-export default function StateSyncStudio() {
-  const [mounted, setMounted] = useState(false);
-
+export default function StateSyncProDashboard() {
   const {
-    sessionId,
+    state,
     version,
-    deviceName,
-    opState,
-    simulatedOffline,
-    isCloudConnected,
+    sessionId,
+    deviceId,
+    isOnline,
     syncStatus,
-    pendingOutboxCount,
-    lastDiff,
-    snapshots,
-    showResumeBanner,
-    restoredFromDevice,
-    conflictEnvelope,
-    initSession,
-    updateOperationalState,
-    setRole,
-    toggleSimulatedOffline,
+    hasResumeBanner,
+    activeConflict,
+    connectedPeers,
+    initializeStore,
+    toggleNetworkSimulation,
     triggerSimulatedConflict,
-    resolveConflict,
-    restoreSnapshot,
+    resolveConflictManually,
     dismissResumeBanner,
   } = useStateSyncStore();
 
+  const [mounted, setMounted] = useState(false);
+  const [activeTab, setActiveTab] = useState<'canvas' | 'workflow' | 'calc' | 'rbac'>('canvas');
+  const [isPairingModalOpen, setIsPairingModalOpen] = useState(false);
+
   useEffect(() => {
     setMounted(true);
-    initSession();
-  }, [initSession]);
-
-  // UI Position: Automatically track Scroll Position & sync it
-  useEffect(() => {
-    if (!mounted) return;
-    let timeout: NodeJS.Timeout;
-    const handleScroll = () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        updateOperationalState((s) => {
-          s.uiPosition.scrollY = Math.round(window.scrollY);
-          return s;
-        }, "Scroll Position Updated");
-      }, 150);
-    };
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", handleScroll);
-      clearTimeout(timeout);
-    };
-  }, [mounted, updateOperationalState]);
-
-  const setActiveTab = (tab: "canvas" | "workflow" | "analytics" | "permissions") => {
-    updateOperationalState((s) => {
-      s.navigation.activeTab = tab;
-      return s;
-    }, `Switched Tab to ${tab.toUpperCase()}`);
-  };
-
-  const adjustZoom = (delta: number) => {
-    updateOperationalState((s) => {
-      const nextZoom = Math.min(Math.max(s.uiPosition.canvasZoom + delta, 60), 160);
-      s.uiPosition.canvasZoom = nextZoom;
-      return s;
-    }, `Adjusted Zoom to ${opState.uiPosition.canvasZoom + delta}%`);
-  };
+    // 1. Detect if the URL has ?session=xyz from scanning the QR code
+    let querySessionId: string | undefined = undefined;
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const s = params.get('session');
+      if (s) querySessionId = s;
+    }
+    // 2. Initialize the store with that session ID
+    initializeStore(querySessionId);
+  }, [initializeStore]);
 
   if (!mounted) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 font-mono text-xs">
-        <div className="flex items-center gap-2">
-          <RefreshCw className="w-4 h-4 animate-spin text-indigo-500" />
-          Initializing StateSync Operational Engine...
+      <div className="flex h-screen w-screen items-center justify-center bg-[#070b14] text-cyan-400 font-mono">
+        <div className="flex items-center gap-3">
+          <RefreshCw className="w-5 h-5 animate-spin" />
+          <span>Bootstrapping StateSync Autonomous Core...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div
-      className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-16 selection:bg-indigo-500 selection:text-white"
-      suppressHydrationWarning
-    >
-      {/* 1. TOP HEADER & TELEMETRY BAR */}
-      <header className="sticky top-0 z-40 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-6 py-3.5 shadow-xl">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-3 w-3">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500" />
+    <main className="flex flex-col min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-cyan-500 selection:text-black">
+      {/* 1. Continuity Recovery Notification Banner */}
+      {hasResumeBanner && (
+        <div className="bg-gradient-to-r from-cyan-950 via-blue-950 to-indigo-950 border-b border-cyan-500/40 px-4 py-2.5 flex items-center justify-between text-xs text-cyan-200">
+          <div className="flex items-center gap-2">
+            <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-ping" />
+            <span className="font-semibold text-white">State Reconstructed:</span>
+            <span>
+              Restored exact viewport, unsaved SQL migrations, workflow stage ({state.workflow.stage}), and temporary calculations from IndexedDB Snapshot.
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight text-white">
-                  StateSync <span className="text-indigo-400 font-light">Studio</span>
-                </h1>
-                <span className="text-[11px] font-mono bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 px-2 py-0.5 rounded-md">
-                  v{version}
-                </span>
-                {isCloudConnected ? (
-                  <span className="text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <Cloud className="w-3 h-3" />
-                    Cloud Realtime
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-mono bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full">
-                    Local Sync
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Current Terminal: <strong className="text-slate-200">{deviceName}</strong> | Session:{" "}
-                <code className="text-amber-300 bg-amber-950/40 px-1 py-0.5 rounded border border-amber-500/20">
-                  {sessionId}
-                </code>
-              </p>
-            </div>
           </div>
+          <button
+            onClick={dismissResumeBanner}
+            className="text-[11px] underline hover:text-white uppercase font-mono tracking-wider ml-4"
+          >
+            Acknowledge Continuity
+          </button>
+        </div>
+      )}
 
-          {/* Action Simulator Controls for Judges */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Role Switcher */}
-            <div className="flex items-center bg-slate-950 rounded-lg p-1 border border-slate-800 shadow-inner">
-              <Shield className="w-3.5 h-3.5 text-indigo-400 mx-2" />
-              {(["admin", "editor", "viewer"] as const).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => setRole(r)}
-                  className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all ${
-                    opState.permissions.currentRole === r
-                      ? "bg-indigo-600 text-white shadow-md shadow-indigo-600/30 font-semibold"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
+      {/* 2. Top Navigation Bar */}
+      <header className="border-b border-gray-800 bg-[#0b101b]/90 backdrop-blur sticky top-0 z-30 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center font-bold text-white shadow-lg shadow-cyan-950 border border-cyan-400/40">
+            S
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="font-bold text-sm tracking-wide text-white">StateSync Web Pro</h1>
+              <span className="text-[10px] bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 px-2 py-0.5 rounded-full font-mono">
+                SNH &apos;26 Flagship
+              </span>
             </div>
-
-            {/* Offline Simulation Button */}
-            <button
-              onClick={toggleSimulatedOffline}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all shadow-sm ${
-                simulatedOffline
-                  ? "bg-amber-500/20 border-amber-500 text-amber-300 animate-pulse"
-                  : "bg-emerald-500/10 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/20"
-              }`}
-            >
-              {simulatedOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
-              {simulatedOffline ? `Offline (Queued: ${pendingOutboxCount})` : "Network Active"}
-            </button>
-
-            {/* Conflict Simulation Button */}
-            <button
-              onClick={triggerSimulatedConflict}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:bg-rose-500/25 transition-all"
-            >
-              <GitMerge className="w-3.5 h-3.5" />
-              Simulate Conflict
-            </button>
+            <p className="text-[11px] text-gray-400 font-mono">
+              Session: <span className="text-cyan-300 font-medium">{sessionId}</span> | Node: <span className="text-gray-300">{deviceId.slice(-6)}</span>
+            </p>
           </div>
         </div>
 
-        {/* 2. NAVIGATION SUB-BAR (Navigation State Sync) */}
-        <div className="max-w-7xl mx-auto mt-3 pt-2.5 border-t border-slate-800/80 flex items-center justify-between">
-          <nav className="flex items-center gap-1">
-            {[
-              { id: "canvas", label: "1. Dashboard Canvas", icon: LayoutGrid },
-              { id: "workflow", label: "2. Workflow Wizard", icon: Layers },
-              { id: "analytics", label: "3. ROI Scratchpad", icon: Calculator },
-              { id: "permissions", label: "4. RBAC Matrix", icon: Shield },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = opState.navigation.activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    isActive
-                      ? "bg-slate-800 text-white border border-slate-700 shadow-sm"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-slate-900"
-                  }`}
-                >
-                  <Icon className={`w-3.5 h-3.5 ${isActive ? "text-indigo-400" : "text-slate-500"}`} />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </nav>
+        {/* Buttons & Status Badges */}
+        <div className="flex items-center gap-3">
+          {/* Pair Mobile Button */}
+          <button
+            onClick={() => setIsPairingModalOpen(true)}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-950 to-indigo-950 hover:from-cyan-900 hover:to-indigo-900 border border-cyan-500/40 text-cyan-300 text-xs font-mono font-medium transition-all shadow-md shadow-cyan-950 hover:shadow-cyan-500/20"
+          >
+            <QrCode className="w-4 h-4 text-cyan-400" />
+            <span>Pair Mobile</span>
+            {connectedPeers.length > 0 && (
+              <span className="flex items-center justify-center h-4 w-4 rounded-full bg-cyan-500 text-black text-[10px] font-bold">
+                {connectedPeers.length + 1}
+              </span>
+            )}
+          </button>
 
-          <div className="hidden sm:flex items-center gap-2 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 text-[11px] text-slate-400 font-mono">
-            <span>Scroll: {opState.uiPosition.scrollY}px</span>
-            <span className="text-slate-700">|</span>
-            <span>Zoom: {opState.uiPosition.canvasZoom}%</span>
-            <button
-              onClick={() => adjustZoom(-10)}
-              className="p-1 hover:text-white transition"
-              title="Zoom Out"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => adjustZoom(10)}
-              className="p-1 hover:text-white transition"
-              title="Zoom In"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
+          {/* Sync Status Badge */}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-900 border border-gray-800 text-xs font-mono">
+            {syncStatus === 'synced' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+            {syncStatus === 'syncing' && <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />}
+            {syncStatus === 'offline' && <WifiOff className="w-3.5 h-3.5 text-amber-400" />}
+            {syncStatus === 'conflict' && <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />}
+            <span className="capitalize">{syncStatus}</span>
+            <span className="text-gray-500">|</span>
+            <span className="text-cyan-400">v{version}</span>
           </div>
+
+          {/* Offline/Online Network Simulation Button */}
+          <button
+            onClick={toggleNetworkSimulation}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+              isOnline
+                ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/40'
+                : 'bg-rose-950/40 border-rose-500/40 text-rose-300 hover:bg-rose-900/40'
+            }`}
+          >
+            {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            <span>{isOnline ? 'Online (Realtime)' : 'Offline (Outbox Queued)'}</span>
+          </button>
+
+          {/* Simulate Conflict Button */}
+          <button
+            onClick={triggerSimulatedConflict}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-950/30 border border-amber-500/30 text-amber-300 hover:bg-amber-900/30 text-xs font-medium transition-colors"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Simulate Conflict</span>
+          </button>
         </div>
       </header>
 
-      {/* 3. RESUME BANNER ("You were editing this...") */}
-      {showResumeBanner && (
-        <div className="max-w-7xl mx-auto px-6 mt-6">
-          <div className="bg-gradient-to-r from-indigo-950/90 via-slate-900 to-indigo-950/90 border border-indigo-500/40 rounded-xl p-4 flex items-center justify-between shadow-2xl">
-            <div className="flex items-center gap-3.5">
-              <div className="p-2 bg-indigo-600/20 border border-indigo-500/30 rounded-lg text-indigo-400">
-                <RefreshCw className="w-5 h-5 animate-spin" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-white flex items-center gap-2">
-                  Exact Working State Reconstructed
-                  <span className="text-[10px] bg-indigo-500/20 text-indigo-300 font-mono px-2 py-0.5 rounded">
-                    From: {restoredFromDevice}
-                  </span>
-                </p>
-                <p className="text-xs text-indigo-200/80 mt-0.5">
-                  Resumed active session at <strong>Stage {opState.workflow.currentStep}/4</strong> on dashboard{" "}
-                  <strong>&ldquo;{opState.unsavedWork.dashboardTitle}&rdquo;</strong> with unsaved incident notes, selected widgets &amp; ROI formulas preserved.
-                </p>
-              </div>
+      {/* 3. Operational State Sub-Tabs */}
+      <div className="border-b border-gray-800 bg-[#080d18] px-6 flex items-center gap-2">
+        <button
+          onClick={() => setActiveTab('canvas')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'canvas'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Dashboard & Viewport</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('workflow')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'workflow'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <GitBranch className="w-4 h-4" />
+          <span>Workflow & Drafts</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('calc')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'calc'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <Calculator className="w-4 h-4" />
+          <span>ROI Scratchpad</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('rbac')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'rbac'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <ShieldAlert className="w-4 h-4" />
+          <span>RBAC Matrix</span>
+        </button>
+      </div>
+
+      {/* 4. Active Workspace Views */}
+      <div className="flex-1 p-6">
+        {activeTab === 'canvas' && <DashboardCanvas />}
+        {activeTab === 'workflow' && <WorkflowWizard />}
+        {activeTab === 'calc' && <CalcScratchpad />}
+        {activeTab === 'rbac' && <RoleMatrix />}
+      </div>
+
+      {/* 5. 3-Way Conflict Modal */}
+      {activeConflict && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-[#0c1220] border border-rose-500/40 rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-rose-400">
+              <AlertTriangle className="w-6 h-6" />
+              <h3 className="text-lg font-bold">State Divergence Detected (3-Way Merge Conflict)</h3>
             </div>
-            <button
-              onClick={dismissResumeBanner}
-              className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-4 py-2 rounded-lg transition shadow-md shadow-indigo-600/30"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 4. CONFLICT RESOLVER MODAL */}
-      {syncStatus === "conflict_detected" && conflictEnvelope && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-rose-500/60 rounded-2xl max-w-2xl w-full p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center gap-3 text-rose-400 mb-3">
-              <div className="p-2 bg-rose-500/10 rounded-lg border border-rose-500/30">
-                <AlertTriangle className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-white">Cross-Device State Conflict Detected!</h2>
-                <p className="text-xs text-rose-300/80">Version divergence between local offline outbox and remote terminal.</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 my-4 text-xs">
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
-                <p className="font-bold text-indigo-400 flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-indigo-400" />
-                  Local Offline State ({deviceName})
-                </p>
-                <p className="text-slate-300"><span className="text-slate-500">Title:</span> {opState.unsavedWork.dashboardTitle}</p>
-                <p className="text-slate-300"><span className="text-slate-500">Workflow:</span> Step {opState.workflow.currentStep}/4</p>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5">
-                <p className="font-bold text-amber-400 flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  Remote Cloud State ({conflictEnvelope.deviceName})
-                </p>
-                <p className="text-slate-300"><span className="text-slate-500">Title:</span> {conflictEnvelope.state.unsavedWork.dashboardTitle}</p>
-                <p className="text-slate-300"><span className="text-slate-500">Workflow:</span> Step {conflictEnvelope.state.workflow.currentStep}/4</p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-800">
-              <button
-                onClick={() => resolveConflict("keep_local")}
-                className="px-3.5 py-2 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
-              >
-                Keep Local
-              </button>
-              <button
-                onClick={() => resolveConflict("accept_remote")}
-                className="px-3.5 py-2 rounded-lg text-xs bg-amber-600/80 hover:bg-amber-600 text-white transition"
-              >
-                Take Remote
-              </button>
-              <button
-                onClick={() => resolveConflict("smart_merge")}
-                className="px-4 py-2 rounded-lg text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition shadow-lg shadow-emerald-600/30"
-              >
-                ✨ Smart 3-Way Merge
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 5. MODULAR WORKSPACE TABS */}
-      <main className="max-w-7xl mx-auto px-6 mt-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          {opState.navigation.activeTab === "canvas" && <DashboardCanvas />}
-          {opState.navigation.activeTab === "workflow" && <WorkflowWizard />}
-          {opState.navigation.activeTab === "analytics" && <CalcScratchpad />}
-          {opState.navigation.activeTab === "permissions" && <RoleMatrix />}
-        </div>
-
-        {/* RIGHT COLUMN: STATE TELEMETRY & TIME-TRAVEL */}
-        <div className="space-y-6">
-          <section className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                <Activity className="w-4 h-4 text-emerald-400" />
-                Live JSON Delta Diff
-              </h2>
-              <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                fast-json-patch
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 mb-3">
-              Only mutated operational slices are transmitted over WebSockets:
-            </p>
-            <pre className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-[10px] font-mono text-emerald-300 overflow-x-auto max-h-36">
-              {lastDiff.length > 0 ? JSON.stringify(lastDiff, null, 2) : "// State in sync, waiting for mutations..."}
-            </pre>
-          </section>
-
-          <section className="bg-slate-900 border border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                <History className="w-4 h-4 text-indigo-400" />
-                State Snapshots (Time-Travel)
-              </h2>
-              <span className="text-[10px] font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded">
-                IndexedDB
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 mb-3">
-              Click any past snapshot to reconstruct that exact operational state:
+            <p className="text-xs text-gray-300 leading-relaxed">
+              Another device made concurrent modifications while this client was working offline. Please select the state version to reconcile with the authority timeline:
             </p>
 
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-              {snapshots.map((snap) => (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="border border-cyan-500/30 rounded-lg p-3 bg-cyan-950/20 space-y-2">
+                <span className="text-xs font-mono font-semibold text-cyan-300">Local Machine State</span>
+                <pre className="text-[10px] font-mono text-gray-300 bg-black/40 p-2 rounded max-h-36 overflow-auto">
+                  {JSON.stringify(activeConflict.localState.unsavedWork.formDrafts, null, 2)}
+                </pre>
                 <button
-                  key={snap.id || snap.version}
-                  onClick={() => restoreSnapshot(snap)}
-                  className="w-full text-left bg-slate-950 hover:bg-slate-800/80 border border-slate-800/80 hover:border-indigo-500/40 rounded-lg p-2.5 text-xs transition group"
+                  onClick={() => resolveConflictManually(activeConflict.localState)}
+                  className="w-full py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs font-medium transition-colors"
                 >
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-slate-200 font-medium group-hover:text-indigo-300 truncate">
-                      {snap.summary}
-                    </span>
-                    <span className="text-[10px] font-mono text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded ml-2">
-                      v{snap.version}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-500 font-mono">
-                    Device: {snap.deviceName}
-                  </p>
+                  Accept Local Work
                 </button>
-              ))}
+              </div>
+
+              <div className="border border-amber-500/30 rounded-lg p-3 bg-amber-950/20 space-y-2">
+                <span className="text-xs font-mono font-semibold text-amber-300">Remote Node Divergence</span>
+                <pre className="text-[10px] font-mono text-gray-300 bg-black/40 p-2 rounded max-h-36 overflow-auto">
+                  {JSON.stringify(activeConflict.remoteState.unsavedWork.formDrafts, null, 2)}
+                </pre>
+                <button
+                  onClick={() => resolveConflictManually(activeConflict.remoteState)}
+                  className="w-full py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs font-medium transition-colors"
+                >
+                  Adopt Remote Work
+                </button>
+              </div>
             </div>
-          </section>
+          </div>
         </div>
-      </main>
-    </div>
+      )}
+
+      {/* 6. Device Pairing Modal (QR Code) */}
+      <DevicePairingModal
+        isOpen={isPairingModalOpen}
+        onClose={() => setIsPairingModalOpen(false)}
+      />
+
+      {/* 7. Footer Status Bar */}
+      <footer className="border-t border-gray-800/80 bg-[#080d18] px-6 py-2 flex items-center justify-between text-[11px] font-mono text-gray-400">
+        <div className="flex items-center gap-4">
+          <span className="flex items-center gap-1.5">
+            <Laptop className="w-3.5 h-3.5 text-cyan-400" />
+            Host Engine: Active
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Smartphone className="w-3.5 h-3.5 text-indigo-400" />
+            Synced Devices: {connectedPeers.length + 1}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Database className="w-3.5 h-3.5 text-emerald-400" />
+            IndexedDB: Healthy (RFC 6902)
+          </span>
+        </div>
+        <div className="text-gray-500">
+          SpectoV SNH &apos;26 | Target 01SNH-WD-01
+        </div>
+      </footer>
+    </main>
   );
 }
