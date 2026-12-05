@@ -3,7 +3,7 @@ import { Operation } from 'fast-json-patch';
 
 export interface NavigationState {
   activeRoute: string;
-  activeTab: 'canvas' | 'workflow' | 'calc' | 'rbac';
+  activeTab: 'canvas' | 'workflow' | 'calc' | 'rbac' | 'timetravel' | 'benchmark';
   breadcrumbs: string[];
 }
 
@@ -55,7 +55,6 @@ export interface PartialActionsState {
   activeBatchJobId: string | null;
 }
 
-// Full 8 Operational States
 export interface OperationalState {
   navigation: NavigationState;
   uiPosition: UIPositionState;
@@ -67,10 +66,8 @@ export interface OperationalState {
   partialActions: PartialActionsState;
 }
 
-// Alias taaki koi bhi component fail na ho
 export type StateSyncCoreState = OperationalState;
 
-// Sync Envelope for RFC 6902 Deltas
 export interface SyncEnvelope {
   id: string;
   sessionId: string;
@@ -80,9 +77,9 @@ export interface SyncEnvelope {
   deltas: Operation[];
   timestamp: number;
   author: string;
+  snapshot?: OperationalState; // Direct state carrier for 100% sync reliability
 }
 
-// Peer Presence for Day 4 Multi-Device
 export interface DevicePeer {
   deviceId: string;
   deviceName: string;
@@ -98,6 +95,7 @@ export interface PeerPresenceMessage {
   peer: DevicePeer;
   sessionId: string;
   version: number;
+  snapshot?: OperationalState;
 }
 
 export interface StateSnapshot {

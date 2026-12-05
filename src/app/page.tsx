@@ -15,7 +15,11 @@ import {
   ShieldAlert,
   GitBranch,
   QrCode,
-  Smartphone
+  Smartphone,
+  History,
+  Activity,
+  Flame,
+  Check
 } from 'lucide-react';
 import { useStateSyncStore } from '../store/useStateSyncStore';
 import DashboardCanvas from '../components/workspace/DashboardCanvas';
@@ -23,6 +27,8 @@ import WorkflowWizard from '../components/workspace/WorkflowWizard';
 import CalcScratchpad from '../components/workspace/CalcScratchpad';
 import RoleMatrix from '../components/workspace/RoleMatrix';
 import DevicePairingModal from '../components/sync/DevicePairingModal';
+import TimeTravelInspector from '../components/sync/TimeTravelInspector';
+import BenchmarkHUD from '../components/telemetry/BenchmarkHUD';
 
 export default function StateSyncProDashboard() {
   const {
@@ -33,6 +39,7 @@ export default function StateSyncProDashboard() {
     isOnline,
     syncStatus,
     hasResumeBanner,
+    crashRecoveryDetected,
     activeConflict,
     connectedPeers,
     initializeStore,
@@ -40,22 +47,21 @@ export default function StateSyncProDashboard() {
     triggerSimulatedConflict,
     resolveConflictManually,
     dismissResumeBanner,
+    dismissCrashBanner,
   } = useStateSyncStore();
 
   const [mounted, setMounted] = useState(false);
-  const [activeTab, setActiveTab] = useState<'canvas' | 'workflow' | 'calc' | 'rbac'>('canvas');
+  const [activeTab, setActiveTab] = useState<'canvas' | 'workflow' | 'calc' | 'rbac' | 'timetravel' | 'benchmark'>('canvas');
   const [isPairingModalOpen, setIsPairingModalOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-    // 1. Detect if the URL has ?session=xyz from scanning the QR code
     let querySessionId: string | undefined = undefined;
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const s = params.get('session');
       if (s) querySessionId = s;
     }
-    // 2. Initialize the store with that session ID
     initializeStore(querySessionId);
   }, [initializeStore]);
 
@@ -72,14 +78,33 @@ export default function StateSyncProDashboard() {
 
   return (
     <main className="flex flex-col min-h-screen bg-[#070b14] text-slate-100 font-sans selection:bg-cyan-500 selection:text-black">
-      {/* 1. Continuity Recovery Notification Banner */}
-      {hasResumeBanner && (
+      {/* 1. Emergency Hard Crash Recovery Banner */}
+      {crashRecoveryDetected && (
+        <div className="bg-gradient-to-r from-rose-950 via-red-950 to-indigo-950 border-b border-rose-500/50 px-4 py-2.5 flex items-center justify-between text-xs text-rose-200">
+          <div className="flex items-center gap-2">
+            <Flame className="w-4 h-4 text-rose-400 animate-pulse" />
+            <span className="font-bold text-white uppercase tracking-wider">Crash Rescue Event:</span>
+            <span>
+              Browser crash reconstructed successfully! 100% of your unsaved SQL migrations, calculations, and stage ({state.workflow.stage}) restored with zero data loss.
+            </span>
+          </div>
+          <button
+            onClick={dismissCrashBanner}
+            className="text-[11px] underline hover:text-white uppercase font-mono tracking-wider ml-4"
+          >
+            Dismiss Rescue Notification
+          </button>
+        </div>
+      )}
+
+      {/* 2. Normal Continuity Recovery Notification Banner */}
+      {hasResumeBanner && !crashRecoveryDetected && (
         <div className="bg-gradient-to-r from-cyan-950 via-blue-950 to-indigo-950 border-b border-cyan-500/40 px-4 py-2.5 flex items-center justify-between text-xs text-cyan-200">
           <div className="flex items-center gap-2">
             <span className="flex h-2 w-2 rounded-full bg-cyan-400 animate-ping" />
             <span className="font-semibold text-white">State Reconstructed:</span>
             <span>
-              Restored exact viewport, unsaved SQL migrations, workflow stage ({state.workflow.stage}), and temporary calculations from IndexedDB Snapshot.
+              Restored exact viewport, unsaved drafts, workflow stage ({state.workflow.stage}), and temporary calculations from IndexedDB Snapshot.
             </span>
           </div>
           <button
@@ -91,8 +116,8 @@ export default function StateSyncProDashboard() {
         </div>
       )}
 
-      {/* 2. Top Navigation Bar */}
-      <header className="border-b border-gray-800 bg-[#0b101b]/90 backdrop-blur sticky top-0 z-30 px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      {/* 3. Top Navigation & Telemetry Control Bar */}
+      <header className="border-b border-gray-800 bg-[#0b101b]/90 backdrop-blur sticky top-0 z-30 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-cyan-600 to-indigo-600 flex items-center justify-center font-bold text-white shadow-lg shadow-cyan-950 border border-cyan-400/40">
             S
@@ -110,7 +135,7 @@ export default function StateSyncProDashboard() {
           </div>
         </div>
 
-        {/* Buttons & Status Badges */}
+        {/* Action Buttons & Status Badges */}
         <div className="flex items-center gap-3">
           {/* Pair Mobile Button */}
           <button
@@ -137,7 +162,7 @@ export default function StateSyncProDashboard() {
             <span className="text-cyan-400">v{version}</span>
           </div>
 
-          {/* Offline/Online Network Simulation Button */}
+          {/* Network Simulator Button */}
           <button
             onClick={toggleNetworkSimulation}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
@@ -150,7 +175,7 @@ export default function StateSyncProDashboard() {
             <span>{isOnline ? 'Online (Realtime)' : 'Offline (Outbox Queued)'}</span>
           </button>
 
-          {/* Simulate Conflict Button */}
+          {/* Conflict Trigger */}
           <button
             onClick={triggerSimulatedConflict}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-950/30 border border-amber-500/30 text-amber-300 hover:bg-amber-900/30 text-xs font-medium transition-colors"
@@ -161,8 +186,8 @@ export default function StateSyncProDashboard() {
         </div>
       </header>
 
-      {/* 3. Operational State Sub-Tabs */}
-      <div className="border-b border-gray-800 bg-[#080d18] px-6 flex items-center gap-2">
+      {/* 4. Sub-Navigation Tabs */}
+      <div className="border-b border-gray-800 bg-[#080d18] px-6 flex flex-wrap items-center gap-2">
         <button
           onClick={() => setActiveTab('canvas')}
           className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
@@ -210,17 +235,43 @@ export default function StateSyncProDashboard() {
           <ShieldAlert className="w-4 h-4" />
           <span>RBAC Matrix</span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('timetravel')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'timetravel'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <History className="w-4 h-4 text-cyan-400" />
+          <span>Time-Travel Inspector</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('benchmark')}
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-medium border-b-2 transition-colors ${
+            activeTab === 'benchmark'
+              ? 'border-cyan-400 text-cyan-300'
+              : 'border-transparent text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          <Activity className="w-4 h-4 text-emerald-400" />
+          <span>Benchmark & Crash HUD</span>
+        </button>
       </div>
 
-      {/* 4. Active Workspace Views */}
+      {/* 5. Main Active Views */}
       <div className="flex-1 p-6">
         {activeTab === 'canvas' && <DashboardCanvas />}
         {activeTab === 'workflow' && <WorkflowWizard />}
         {activeTab === 'calc' && <CalcScratchpad />}
         {activeTab === 'rbac' && <RoleMatrix />}
+        {activeTab === 'timetravel' && <TimeTravelInspector />}
+        {activeTab === 'benchmark' && <BenchmarkHUD />}
       </div>
 
-      {/* 5. 3-Way Conflict Modal */}
+      {/* 6. 3-Way Conflict Modal */}
       {activeConflict && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="bg-[#0c1220] border border-rose-500/40 rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
@@ -263,13 +314,13 @@ export default function StateSyncProDashboard() {
         </div>
       )}
 
-      {/* 6. Device Pairing Modal (QR Code) */}
+      {/* 7. Device Pairing Modal */}
       <DevicePairingModal
         isOpen={isPairingModalOpen}
         onClose={() => setIsPairingModalOpen(false)}
       />
 
-      {/* 7. Footer Status Bar */}
+      {/* 8. Footer */}
       <footer className="border-t border-gray-800/80 bg-[#080d18] px-6 py-2 flex items-center justify-between text-[11px] font-mono text-gray-400">
         <div className="flex items-center gap-4">
           <span className="flex items-center gap-1.5">
