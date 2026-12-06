@@ -52,9 +52,3 @@ Tech Stack
 * **Delta Diffing:** `fast-json-patch` (RFC 6902 micro-diffs)
 * **Design:** Tailwind CSS (Custom Nordic Sage & Frosted Glass aesthetic)
 * **Hosting:** Vercel Global Edge Network
-
----
-
-Quick Start
-
-Run the project locally in 3 simple commands:
