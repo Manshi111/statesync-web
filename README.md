@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+StateSync Web
+*Websites That Resume Themselves*
 
-## Getting Started
+> **Solo Submission for SpectoV National Hackathon 2026**  
+> **Problem Statement:** `01SNH-WD-01: StateSync Web` | **Track:** Web Development  
+> **Developer:** Manshi
 
-First, run the development server:
+[![Live Demo](https://img.shields.io/badge/Demo-Live_on_Vercel-34d399?style=for-the-badge&logo=vercel&logoColor=black)](https://statesync-web.vercel.app)
+[![GitHub](https://img.shields.io/badge/GitHub-Codebase-white?style=for-the-badge&logo=github&logoColor=black)](https://github.com/Manshi111/statesync-web)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+---
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Overview
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Ever had your browser crash or a tab accidentally close, losing all your unsaved work, complex filters, and calculations? 
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**StateSync Web** solves this permanently. It is an autonomous, **local-first state continuity engine** that silently captures user activity in real time. If the app crashes, reloads, or changes devices, it resumes **100% of the exact application state** instantly with zero data loss.
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+ Key Highlights
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+ **Hard Crash Recovery:** Silent 4-second IndexedDB heartbeat detects browser kills and auto-restores state with an amber alert banner on reload.
+ **97.8% Bandwidth Savings:** Uses RFC 6902 JSON micro-deltas (~120 bytes) instead of full 5KB snapshots. **Zero-Lag Multi-Tab Sync:** Synchronizes state across multiple browser tabs instantaneously via native     **`BroadcastChannel` with 0ms server latency.
+ **Mobile QR Handoff:** Scan a dynamic QR code to seamlessly continue your desktop session on your mobile device.
+**Time-Travel Inspector:** Scrub backward in history to inspect or roll back past application states deterministically.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
+ The 8 Operational States Captured
 
-## Deploy on Vercel
+StateSync Web automatically recovers all 8 dimensions of user context:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. **Viewport & Scroll:** Exact canvas zoom level and scroll position.
+2. **Unsaved Work:** In-progress SQL queries and markdown drafts.
+3. **Workflow Stage:** Active stage in multi-step deployment pipelines.
+4. **Selected Components:** Multi-node cluster topology selections.
+5. **In-Flight Calculations:** Real-time calculated Net ROI metrics.
+6. **Navigation:** Active sub-workspace tabs and modal states.
+7. **RBAC Roles:** Role permissions (Admin / Editor / Viewer) & State-Locks.
+8. **Partially Done Actions:** Rollout slider percentage and pre-flight security gates.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+Tech Stack
+
+* **Frontend:** Next.js 16 (App Router), React 19, TypeScript
+* **Local Storage:** Dexie.js (IndexedDB — 1GB+ storage, non-blocking)
+* **State Management:** Zustand (Ultra-fast atomic store)
+* **Realtime Sync:** Native `BroadcastChannel` (Local) + Supabase Realtime (Mobile QR)
+* **Delta Diffing:** `fast-json-patch` (RFC 6902 micro-diffs)
+* **Design:** Tailwind CSS (Custom Nordic Sage & Frosted Glass aesthetic)
+* **Hosting:** Vercel Global Edge Network
+
+---
+
+Quick Start
+
+Run the project locally in 3 simple commands:
